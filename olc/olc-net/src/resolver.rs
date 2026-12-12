@@ -505,13 +505,25 @@ async fn configured_lookup(ring: &Ring, host: &str) -> io::Result<Vec<IpAddr>> {
 
 /// One family, up to [`ATTEMPTS`] queries: an answer ends it, an empty or
 /// NXDOMAIN one too; a server failure or refusal tries again.
+///
+/// A silence costs no attempt while the ring still holds a server this
+/// lookup has not asked: the silence moved the ring on, so the query after
+/// it is that server's first, not a retry. The network's own servers stand
+/// at the head of the ring, and a cellular network usually names two; with
+/// both silent, two attempts used to end on them and never reach the public
+/// operator behind them, though the budget had a second left. The walk is
+/// still bounded by [`CONFIGURED_LOOKUP_BUDGET`], and a ring of one server
+/// is asked [`ATTEMPTS`] times as before.
 async fn lookup_family(ring: &Ring, host: &str, qtype: u16) -> io::Result<Vec<IpAddr>> {
     // On the heap for the lookup's life, not in the future: both families
     // run at once, and an array here put 8 KiB into every future that may
     // look a name up, every SOCKS connection's task among them (gap 18).
     let mut buf = vec![0u8; ANSWER_BUFFER];
     let mut last = no_addresses();
-    for _ in 0..ATTEMPTS {
+    let mut attempts = 0;
+    let mut passed = 0;
+    while attempts < ATTEMPTS {
+        attempts += 1;
         let id: u16 = rand::random();
         let q = build_query(id, host, qtype)?;
         match ring.ask(&q, &mut buf).await {
@@ -534,7 +546,13 @@ async fn lookup_family(ring: &Ring, host: &str, qtype: u16) -> io::Result<Vec<Ip
                     }
                 }
             }
-            Err(e) => last = e,
+            Err(e) => {
+                if e.kind() == io::ErrorKind::TimedOut && passed + 1 < ring.servers.len() {
+                    passed += 1;
+                    attempts -= 1;
+                }
+                last = e;
+            }
         }
     }
     Err(last)
@@ -874,6 +892,48 @@ mod tests {
             assert_eq!((silent.asked(), answering.asked()), (1, 0));
             r.exchange(&q).await.unwrap();
             assert_eq!((silent.asked(), answering.asked()), (1, 1));
+        })
+        .await;
+    }
+
+    /// The network's two servers at the head of the ring, both silent, and
+    /// an operator behind them that answers: the lookup reaches it inside
+    /// the budget. Before, both attempts of each family ended on the two
+    /// silent servers and the lookup failed with "i/o timeout" at three
+    /// seconds, a second before the budget, without asking the third.
+    #[tokio::test]
+    async fn two_silent_servers_do_not_hide_the_one_behind_them() {
+        crate::testing::bounded(async {
+            let first = FakeDns::start(Fake::Silent).await;
+            let second = FakeDns::start(Fake::Silent).await;
+            let answering = FakeDns::start(Fake::Answer([10, 0, 0, 1])).await;
+            let r = Resolver::without_system(&format!(
+                "{},{},{}",
+                first.addr, second.addr, answering.addr
+            ));
+            assert_eq!(
+                r.lookup("space.example").await.unwrap(),
+                vec![IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))]
+            );
+            // The families walk the ring together, one query each a server.
+            assert_eq!(
+                (first.asked(), second.asked(), answering.asked()),
+                (2, 2, 2)
+            );
+            assert!(!r.ring().unwrap().dark(Instant::now()));
+        })
+        .await;
+    }
+
+    /// One silent server is still asked twice a family, and no more.
+    #[tokio::test]
+    async fn a_single_silent_server_keeps_its_two_attempts() {
+        crate::testing::bounded(async {
+            let silent = FakeDns::start(Fake::Silent).await;
+            let r = Resolver::without_system(&silent.addr);
+            let e = r.lookup("space.example").await.unwrap_err();
+            assert!(e.to_string().contains("i/o timeout"), "{e}");
+            assert_eq!(silent.asked(), 2 * ATTEMPTS);
         })
         .await;
     }
