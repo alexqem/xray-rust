@@ -285,7 +285,7 @@ mod carried {
 
     fn carrier_transport(provider: &str) -> &'static str {
         match provider {
-            "mtslink" | "vkcalls" | "myteam" | "dion" => "vp8channel",
+            "mtslink" | "vkcalls" | "myteam" | "vkteams" | "dion" => "vp8channel",
             _ => "datachannel",
         }
     }
@@ -293,7 +293,7 @@ mod carried {
     /// The interop engines that carry a video track, and so vp8channel.
     fn engine_transport(engine: &str) -> &'static str {
         match engine {
-            "mtslink" | "vkcalls" | "myteam" | "dion" | "interop-p2p" => "vp8channel",
+            "mtslink" | "vkcalls" | "myteam" | "vkteams" | "dion" | "interop-p2p" => "vp8channel",
             _ => "datachannel",
         }
     }

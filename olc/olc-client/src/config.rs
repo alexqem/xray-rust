@@ -58,6 +58,10 @@ pub const PROVIDER_VKCALLS: &str = "vkcalls";
 /// `https://myteam.mail.ru/webim/vkcalls.html?saas=1&call_id=<hash>` or a
 /// bare hash), and a guest's join comes from the Myteam guest chain.
 pub const PROVIDER_MYTEAM: &str = "myteam";
+/// The same carrier as [`PROVIDER_MYTEAM`], under the Go line's name
+/// (`vkteams`): one carrier, both names, so a Go-side link or config lands
+/// on this provider too.
+pub const PROVIDER_VKTEAMS: &str = "vkteams";
 /// DION's auth provider: `url` is the event link
 /// `https://dion.vc/event/<slug>` (also a bare slug or `dion://<slug>`), and a
 /// guest's join comes from the service's guest registration.
@@ -277,13 +281,13 @@ pub enum ConfigError {
     Rule(String),
     /// An engine the port does not carry.
     #[error(
-        "unsupported engine {0:?} for the transport: the Rust client carries interop-pipe, salutejazz, jitsi and ktalk (datachannel) and interop-p2p, mtslink, vkcalls and dion (vp8channel)"
+        "unsupported engine {0:?} for the transport: the Rust client carries interop-pipe, salutejazz, jitsi and ktalk (datachannel) and interop-p2p, mtslink, vkcalls, myteam (also under the vkteams name) and dion (vp8channel)"
     )]
     Engine(String),
     /// A provider the port does not carry, or one whose engine is not the
     /// one named.
     #[error(
-        "unsupported auth provider {0:?}: the Rust client carries none, salutejazz, mtslink, vkcalls, dion, jitsi and ktalk"
+        "unsupported auth provider {0:?}: the Rust client carries none, salutejazz, mtslink, vkcalls, myteam (also under the vkteams name), dion, jitsi and ktalk"
     )]
     Provider(String),
     /// `ice_local_ip` is not an address.
@@ -459,6 +463,7 @@ impl Config {
                     ENGINE_MTSLINK
                         | ENGINE_VKCALLS
                         | ENGINE_MYTEAM
+                        | PROVIDER_VKTEAMS
                         | ENGINE_DION
                         | ENGINE_JITSI
                         | PROVIDER_KTALK
@@ -493,7 +498,11 @@ impl Config {
             PROVIDER_VKCALLS if self.engine.is_empty() || self.engine == ENGINE_VKCALLS => {
                 Ok(ENGINE_VKCALLS)
             }
-            PROVIDER_MYTEAM if self.engine.is_empty() || self.engine == ENGINE_MYTEAM => {
+            PROVIDER_MYTEAM | PROVIDER_VKTEAMS
+                if self.engine.is_empty()
+                    || self.engine == ENGINE_MYTEAM
+                    || self.engine == PROVIDER_VKTEAMS =>
+            {
                 Ok(ENGINE_MYTEAM)
             }
             PROVIDER_DION if self.engine.is_empty() || self.engine == ENGINE_DION => {
@@ -769,6 +778,9 @@ mod tests {
             (PROVIDER_MTSLINK, ENGINE_MTSLINK),
             (PROVIDER_VKCALLS, ENGINE_VKCALLS),
             (PROVIDER_MYTEAM, ENGINE_MYTEAM),
+            // The Go line's name for the same carrier: the alias resolves to
+            // the myteam engine, bare and beside an explicit engine.
+            (PROVIDER_VKTEAMS, ENGINE_MYTEAM),
             (PROVIDER_DION, ENGINE_DION),
         ] {
             let by_provider = cfg(&format!(
