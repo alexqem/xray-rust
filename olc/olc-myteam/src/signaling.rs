@@ -399,14 +399,16 @@ pub fn signaling_url(endpoint: &str) -> Result<String, SignalingError> {
     Ok(url.text())
 }
 
-/// This session's participant id: the endpoint's `externalUserId`
-/// (`selfParticipant`). Empty when there is none.
+/// This session's participant id: the endpoint's `peerId`
+/// (`selfParticipant`). The VK_TEAMS endpoint names the connection's peerId;
+/// its `externalUserId` (`<sn>@guest`) is never a conversation participant
+/// id (vkteams spike, section 12.4). Empty when there is none.
 #[must_use]
 pub fn self_participant(endpoint: &str) -> String {
     Endpoint::parse(endpoint)
         .and_then(|url| {
             url.query
-                .get("externalUserId")
+                .get("peerId")
                 .map(|id| String::from_utf8_lossy(id).into_owned())
         })
         .unwrap_or_default()
@@ -741,6 +743,11 @@ pub fn update_media_modifiers() -> Json<'static> {
 }
 
 /// The `change-media-settings` payload.
+///
+/// No animoji flag at all: the VK_TEAMS backend answers `chgMs.prohibited`
+/// to a settings blob that enables animoji (probed live, 2026-12-13;
+/// vkteams spike, quirks). The VK profile's blob keeps its flag; this
+/// carrier's must not carry one.
 #[must_use]
 pub fn change_media_settings() -> Json<'static> {
     Json::Object(vec![(
@@ -751,7 +758,6 @@ pub fn change_media_settings() -> Json<'static> {
             ("isScreenSharingEnabled", Json::Bool(false)),
             ("isFastScreenSharingEnabled", Json::Bool(false)),
             ("isAudioSharingEnabled", Json::Bool(false)),
-            ("isAnimojiEnabled", Json::Bool(true)),
         ]),
     )])
 }
@@ -1691,7 +1697,7 @@ pub(crate) mod tests {
     pub(crate) async fn listen() -> (TcpListener, String) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!(
-            "ws://{}/fb?token=SECRETTOKEN&externalUserId=42",
+            "ws://{}/fb?token=SECRETTOKEN&peerId=42&externalUserId=42@guest",
             listener.local_addr().unwrap()
         );
         (listener, endpoint)
@@ -1955,14 +1961,14 @@ pub(crate) mod tests {
                 "",
             ),
             (
-                "ws://127.0.0.1:1/?a=1&a=2&platform=X&externalUserId=7&externalUserId=8",
-                Some("ws://127.0.0.1:1/?a=1&a=2&appVersion=0.0.0&capabilities=253F&clientType=VK_TEAMS&device=browser&externalUserId=7&externalUserId=8&platform=WEB&tgt=join&version=6"),
+                "ws://127.0.0.1:1/?a=1&a=2&platform=X&peerId=7&peerId=8",
+                Some("ws://127.0.0.1:1/?a=1&a=2&appVersion=0.0.0&capabilities=253F&clientType=VK_TEAMS&device=browser&peerId=7&peerId=8&platform=WEB&tgt=join&version=6"),
                 "7",
             ),
             (
-                "wss://calls.example.okcdn.ru/fb?token=t&externalUserId=1",
-                Some("wss://calls.example.okcdn.ru/fb?appVersion=0.0.0&capabilities=253F&clientType=VK_TEAMS&device=browser&externalUserId=1&platform=WEB&tgt=join&token=t&version=6"),
-                "1",
+                "wss://calls.example.okcdn.ru/fb?token=t&externalUserId=1&peerId=11",
+                Some("wss://calls.example.okcdn.ru/fb?appVersion=0.0.0&capabilities=253F&clientType=VK_TEAMS&device=browser&externalUserId=1&peerId=11&platform=WEB&tgt=join&token=t&version=6"),
+                "11",
             ),
             (
                 "wss://h/%zz",
@@ -1992,7 +1998,7 @@ pub(crate) mod tests {
             (
                 "wss://h/p?externalUserId=42&token=a%2Bb+c&conversationId=x&peerId=9&entityType=CHAT&z=%zz&bad;semi=1&=v&k&e=",
                 Some("wss://h/p?=v&appVersion=0.0.0&capabilities=253F&clientType=VK_TEAMS&conversationId=x&device=browser&e=&entityType=CHAT&externalUserId=42&k=&peerId=9&platform=WEB&tgt=join&token=a%2Bb+c&version=6"),
-                "42",
+                "9",
             ),
             (
                 "wss://h:port/",
@@ -2157,8 +2163,8 @@ pub(crate) mod tests {
         assert_eq!(
             ordered_command_frame("change-media-settings", 3, &change_media_settings()).unwrap(),
             concat!(
-                r#"{"command":"change-media-settings","sequence":3,"mediaSettings":{"isAnimojiEnabled":true,"#,
-                r#""isAudioEnabled":false,"isAudioSharingEnabled":false,"isFastScreenSharingEnabled":false,"#,
+                r#"{"command":"change-media-settings","sequence":3,"mediaSettings":{"isAudioEnabled":false,"#,
+                r#""isAudioSharingEnabled":false,"isFastScreenSharingEnabled":false,"#,
                 r#""isScreenSharingEnabled":false,"isVideoEnabled":false}}"#,
             )
         );
@@ -2339,7 +2345,7 @@ pub(crate) mod tests {
             let port = listener.local_addr().unwrap().port();
             assert!(
                 head.starts_with(
-                    "GET /fb?appVersion=0.0.0&capabilities=253F&clientType=VK_TEAMS&device=browser&externalUserId=42&platform=WEB&tgt=join&token=SECRETTOKEN&version=6 HTTP/1.1\r\n"
+                    "GET /fb?appVersion=0.0.0&capabilities=253F&clientType=VK_TEAMS&device=browser&externalUserId=42%40guest&peerId=42&platform=WEB&tgt=join&token=SECRETTOKEN&version=6 HTTP/1.1\r\n"
                 ),
                 "{head}"
             );

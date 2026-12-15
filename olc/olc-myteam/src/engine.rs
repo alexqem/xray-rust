@@ -2368,8 +2368,13 @@ mod tests {
         }
 
         /// The endpoint a guest `user` with the join token `token` dials.
+        /// Both identities the real join carries: the participant's `peerId`
+        /// and the guest's `externalUserId`.
         fn endpoint(&self, user: u64, token: &str) -> String {
-            format!("ws://{}/fb?token={token}&externalUserId={user}", self.addr)
+            format!(
+                "ws://{}/fb?token={token}&peerId={user}&externalUserId={user}@guest",
+                self.addr
+            )
         }
 
         async fn serve(room: Arc<Self>, listener: TcpListener) {
