@@ -15,7 +15,9 @@
 //! fatal), the SDK's anonymous login and the join by link; [`signaling`] is
 //! that endpoint's WebSocket, with the Myteam query profile (`clientType`
 //! `VK_TEAMS`, `version` 6, capabilities `253F`, the identity
-//! `externalUserId`); [`recruit`] the wait for SERVER topology with the guests
+//! `externalUserId`, and a `change-media-settings` blob with no animoji
+//! flag, an enabled one being refused with `chgMs.prohibited`); [`recruit`]
+//! the wait for SERVER topology with the guests
 //! that end it; [`negotiate`] and [`answer`] are the offer as our stack is
 //! given it and the answer the SFU accepts; [`session`] is one attempt's peer
 //! connection, answered through both; [`control`] is the producer command

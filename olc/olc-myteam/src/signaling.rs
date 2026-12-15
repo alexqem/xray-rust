@@ -740,7 +740,10 @@ pub fn update_media_modifiers() -> Json<'static> {
     )])
 }
 
-/// The `change-media-settings` payload.
+/// The `change-media-settings` payload. It names no animoji flag: the VK
+/// Calls blob, which enables one, is refused by the VK_TEAMS backend with
+/// `chgMs.prohibited`, in DIRECT and in SERVER alike (probed live,
+/// 2026-12-13); the payload without the flag is accepted.
 #[must_use]
 pub fn change_media_settings() -> Json<'static> {
     Json::Object(vec![(
@@ -751,7 +754,6 @@ pub fn change_media_settings() -> Json<'static> {
             ("isScreenSharingEnabled", Json::Bool(false)),
             ("isFastScreenSharingEnabled", Json::Bool(false)),
             ("isAudioSharingEnabled", Json::Bool(false)),
-            ("isAnimojiEnabled", Json::Bool(true)),
         ]),
     )])
 }
@@ -2128,7 +2130,8 @@ pub(crate) mod tests {
 
     /// The frames of the four commands with the payloads the engine sends,
     /// byte for byte as Go's `orderedCommandFrame` writes them (run at the
-    /// pin, 2026-11-15).
+    /// pin, 2026-11-15); the `change-media-settings` one as the VK_TEAMS
+    /// profile writes it, with no animoji flag (`chgMs.prohibited`).
     #[test]
     fn the_command_frames_as_go_writes_them() {
         assert_eq!(
@@ -2157,8 +2160,8 @@ pub(crate) mod tests {
         assert_eq!(
             ordered_command_frame("change-media-settings", 3, &change_media_settings()).unwrap(),
             concat!(
-                r#"{"command":"change-media-settings","sequence":3,"mediaSettings":{"isAnimojiEnabled":true,"#,
-                r#""isAudioEnabled":false,"isAudioSharingEnabled":false,"isFastScreenSharingEnabled":false,"#,
+                r#"{"command":"change-media-settings","sequence":3,"mediaSettings":{"isAudioEnabled":false,"#,
+                r#""isAudioSharingEnabled":false,"isFastScreenSharingEnabled":false,"#,
                 r#""isScreenSharingEnabled":false,"isVideoEnabled":false}}"#,
             )
         );
